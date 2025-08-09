@@ -1,0 +1,198 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instagram Feed – Simply Clad</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #fff; color: #111; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial; }
+  a { color: inherit; text-decoration: none; }
+  img { display: block; max-width: 100%; }
+
+  .wrap { max-width: 935px; margin: 0 auto; padding: 8px 0 24px; }
+  .profile { display: grid; grid-template-columns: 1fr 2fr; gap: 28px; padding: 24px 16px; align-items: center; }
+  .avatar { width: 150px; height: 150px; border-radius: 50%; background: #f2f2f2; overflow: hidden; margin: 0 auto; }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; }
+
+  .meta { display: grid; gap: 12px; }
+  .row-1 { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .username { font-size: 20px; font-weight: 600; }
+  .btn { font-size: 12px; font-weight: 600; padding: 6px 10px; border: 1px solid #dbdbdb; border-radius: 8px; background: #fff; cursor: pointer; }
+  .mini { width: 28px; height: 28px; border-radius: 8px; border: 1px solid #e5e7eb; background: #fff; display: grid; place-items: center; cursor: pointer; }
+  .mini svg { width: 16px; height: 16px; }
+  .status { font-size: 11px; color: #8e8e8e; margin-left: 8px; }
+
+  .stats { display: flex; gap: 24px; font-size: 14px; }
+  .stats b { font-weight: 600; }
+  .bio { font-size: 14px; color: #8e8e8e; }
+
+  .tabs { border-top: 1px solid #efefef; display: flex; justify-content: center; gap: 24px; padding: 12px 0; margin: 0 0 4px; }
+  .tab { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; display: inline-flex; align-items: center; gap: 6px; color: #8e8e8e; }
+  .tab.active { color: #262626; border-top: 1px solid #262626; padding-top: 11px; margin-top: -12px; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+  @media (min-width: 736px) { .grid { gap: 1px; } }
+  .tile { position: relative; aspect-ratio: 1 / 1; background: #fafafa; cursor: grab; }
+  .tile:active { cursor: grabbing; }
+  .tile img { width: 100%; height: 100%; object-fit: cover; }
+  .tile:hover::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.05); }
+
+  .dragging { opacity: .6; outline: 2px solid #3897f0; }
+  .drop-cue { outline: 2px dashed #bbb; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="profile">
+      <div class="avatar" aria-hidden="true">
+        <img id="avatarImg" src="https://placehold.co/300x300/png?text=SC" alt="Profile picture">
+      </div>
+      <div class="meta">
+        <div class="row-1">
+          <div class="username" id="username">simplyclad.co</div>
+          <a class="btn" id="viewIG" target="_blank" rel="noopener">View profile</a>
+          <button class="mini" id="refreshBtn" title="Refresh posts" aria-label="Refresh">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M20 12a8 8 0 10-2.34 5.66M20 12V7m0 5h-5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <span class="status" id="status">Ready</span>
+        </div>
+        <div class="stats">
+          <div><b id="postCount">0</b> posts</div>
+          <div><b>—</b> followers</div>
+          <div><b>—</b> following</div>
+        </div>
+        <div class="bio">Simply Clad mock profile preview</div>
+      </div>
+    </section>
+
+    <nav class="tabs">
+      <div class="tab active">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" stroke="currentColor"/></svg>
+        Posts
+      </div>
+      <div class="tab">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4" stroke="currentColor"/></svg>
+        Tagged
+      </div>
+    </nav>
+
+    <main class="grid" id="grid" aria-label="Posts grid"></main>
+  </div>
+
+<script>
+// Point the widget at the built-in Vercel function
+const REMOTE_JSON_URL = "/api/posts";
+
+const grid = document.getElementById("grid");
+const statusEl = document.getElementById("status");
+const usernameEl = document.getElementById("username");
+const viewIG = document.getElementById("viewIG");
+const avatarImg = document.getElementById("avatarImg");
+const postCount = document.getElementById("postCount");
+const refreshBtn = document.getElementById("refreshBtn");
+
+const STORAGE_KEY = "igWidgetOrder_v1";
+
+let cfg = {
+  username: "simplyclad.co",
+  profileUrl: "https://www.instagram.com/simplyclad.co/",
+  avatar: "https://placehold.co/300x300/png?text=SC",
+  posts: []
+};
+
+function saveOrder() {
+  const ids = Array.from(grid.children).map(el => el.dataset.id);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
+}
+
+function applySavedOrder() {
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (!saved) return;
+  const order = JSON.parse(saved);
+  const map = new Map(cfg.posts.map((p, i) => [String(i), p]));
+  const newPosts = [];
+  order.forEach(id => { if (map.has(id)) newPosts.push(map.get(id)); });
+  cfg.posts.forEach((p, i) => { if (!order.includes(String(i))) newPosts.push(p); });
+  cfg.posts = newPosts;
+}
+
+function render() {
+  usernameEl.textContent = cfg.username || "simplyclad.co";
+  viewIG.href = cfg.profileUrl || "https://www.instagram.com/simplyclad.co/";
+  viewIG.textContent = "View profile";
+  if (cfg.avatar) avatarImg.src = cfg.avatar;
+
+  grid.innerHTML = "";
+  cfg.posts.forEach((p, i) => {
+    const a = document.createElement("a");
+    a.href = p.link || cfg.profileUrl;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.className = "tile";
+    a.draggable = true;
+    a.dataset.id = String(i);
+
+    const img = document.createElement("img");
+    img.src = p.image;
+    img.alt = p.title ? p.title : "Post " + (i + 1);
+    img.loading = "lazy";
+    a.appendChild(img);
+
+    a.addEventListener("dragstart", e => {
+      a.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", a.dataset.id);
+    });
+    a.addEventListener("dragend", () => {
+      a.classList.remove("dragging");
+      Array.from(grid.children).forEach(el => el.classList.remove("drop-cue"));
+      const ids = Array.from(grid.children).map(el => Number(el.dataset.id));
+      cfg.posts = ids.map(idx => cfg.posts[idx] || cfg.posts[0]);
+      postCount.textContent = cfg.posts.length;
+      saveOrder();
+    });
+    a.addEventListener("dragover", e => { e.preventDefault(); a.classList.add("drop-cue"); });
+    a.addEventListener("dragleave", () => a.classList.remove("drop-cue"));
+    a.addEventListener("drop", e => {
+      e.preventDefault();
+      a.classList.remove("drop-cue");
+      const fromId = e.dataTransfer.getData("text/plain");
+      const fromEl = Array.from(grid.children).find(el => el.dataset.id === fromId);
+      if (!fromEl) return;
+      grid.insertBefore(fromEl, a);
+    });
+
+    grid.appendChild(a);
+  });
+
+  postCount.textContent = cfg.posts.length;
+  statusEl.textContent = "Ready";
+}
+
+async function load() {
+  statusEl.textContent = "Refreshing";
+  try {
+    const res = await fetch(REMOTE_JSON_URL + "?t=" + Date.now(), { cache: "no-store" });
+    const data = await res.json();
+    cfg.username = data.username || cfg.username;
+    cfg.profileUrl = data.profileUrl || cfg.profileUrl;
+    cfg.avatar = data.avatar || cfg.avatar;
+    cfg.posts = Array.isArray(data.posts) ? data.posts : [];
+  } catch (e) {
+    console.warn("Fetch failed; showing empty grid.", e);
+  }
+  applySavedOrder();
+  render();
+  statusEl.textContent = "Last refreshed " + new Date().toLocaleString();
+}
+
+refreshBtn.addEventListener("click", load);
+load();
+</script>
+</body>
+</html>
